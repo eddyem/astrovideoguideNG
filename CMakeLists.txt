@@ -1,96 +1,101 @@
-cmake_minimum_required(VERSION 3.20)
-set(PROJ loccorr)
-set(MAJOR_VERSION "0")
-set(MID_VERSION "0")
-set(MINOR_VERSION "1")
-set(VERSION "${MAJOR_VERSION}.${MID_VERSION}.${MINOR_VERSION}")
+cmake_minimum_required(VERSION 3.16)
+set(PROJ astrovideoguide)
 
-project(${PROJ} VERSION ${VERSION} LANGUAGES C)
-message("\n\nPlease, check current version: ${VERSION}\n\n")
+project(${PROJ} VERSION 0.1.0 LANGUAGES C)
 
-# list of options
-# three-state DEBUG option
-set(DEBUG OFF CACHE STRING "Debug mode: on/part/off (full debug, release with debug info, full release)")
-set_property(CACHE DEBUG PROPERTY STRINGS PART ON OFF)
-#option(DEBUG "Compile in debug mode" OFF)
-option(LCDUMMY "Dummy local corrector plugin" ON)
-option(TELDUMMY "Dummy telescope plugin" ON)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# here is one of two variants: all .c in directory or .c files in list
-aux_source_directory(${CMAKE_CURRENT_SOURCE_DIR} SOURCES)
+# options
+option(USE_SEP "Enable SEP (Source Extractor as a Library) support if installed" ON)
+option(DEBUG "Enable debug flags and DBG() macros" OFF)
 
-# default flags
-message("\n\nDIR: ${CMAKE_CURRENT_SOURCE_DIR}\n\n")
-# fmacro-prefix-map: https://stackoverflow.com/a/53848526/1965803  - replace full path with short
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -W -Wextra -fno-builtin-strlen -fmacro-prefix-map=\"${CMAKE_CURRENT_SOURCE_DIR}\"/=\"\" ")
-
-message("Check install dir prefix: ${CMAKE_INSTALL_PREFIX}")
-
-add_definitions(-D_XOPEN_SOURCE=1234 -D_DEFAULT_SOURCE -D_GNU_SOURCE
-        -DPACKAGE_VERSION=\"${VERSION}\" -DMINOR_VERSION=\"${MINOR_VERSION}\"
-        -DMID_VERSION=\"${MID_VERSION}\" -DMAJOR_VERSION=\"${MAJOR_VESION}\")
-
-set(CMAKE_COLOR_MAKEFILE ON)
-
-# cmake -DDEBUG=on/part/off -> debug / release with debug info / release
-if(DEBUG STREQUAL "PART") # part
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -march=native -fdata-sections -ffunction-sections -flto=auto")
-    add_definitions(-DEBUG)
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--gc-sections -flto=auto")
-    set(CMAKE_BUILD_TYPE RelWithDebInfo)
-    set(CMAKE_VERBOSE_MAKEFILE "ON")
-elseif(DEBUG) # on
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Og -g3 -ggdb -Werror")
-    add_definitions(-DEBUG)
-    set(CMAKE_BUILD_TYPE Debug)
-    set(CMAKE_VERBOSE_MAKEFILE "ON")
-else() # off
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -march=native -fdata-sections -ffunction-sections -flto=auto")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--gc-sections -flto=auto")
-    set(CMAKE_BUILD_TYPE Release)
-endif()
-
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
-#find_package(CFITSIO REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(${PROJ} REQUIRED usefull_macros improc ccdcapture)
-
-include(FindOpenMP)
-if(OPENMP_FOUND)
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OpenMP_C_FLAGS}")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
-    add_definitions(-DOMP_FOUND)
-endif()
-
-# Dummy plugins
-if(LCDUMMY)
-    add_subdirectory(Dummy_loccorr)
-endif()
-if(TELDUMMY)
-    add_subdirectory(Dummy_telescope)
-endif()
-
-# exe & lib files; install
-include(GNUInstallDirs)
-#add_library(${PROJLIB} SHARED ${LIBSRC})
-add_executable(${PROJ} ${SOURCES})
-target_link_libraries(${PROJ} ${${PROJ}_LIBRARIES} -lm ${CMAKE_DL_LIBS})
-#target_link_libraries(${PROJLIB} ${CFITSIO_LIBRARIES} ${${PROJLIB}_LIBRARIES})
-include_directories(${${PROJ}_INCLUDE_DIRS} .)
-link_directories(${${PROJ}_LIBRARY_DIRS} )
-set(PCFILE "${CMAKE_BINARY_DIR}/${PROJLIB}.pc")
-#configure_file("${PROJLIB}.pc.in" ${PCFILE} @ONLY)
-#set_target_properties(${PROJLIB} PROPERTIES VERSION ${VERSION})
-#set_target_properties(${PROJLIB} PROPERTIES PUBLIC_HEADER ${LIBHEADER})
-
-# Installation of the program
-include(GNUInstallDirs)
-install(TARGETS ${PROJ}
-    #LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+# common definitions for all (with plugins)
+add_definitions(
+    -D_GNU_SOURCE
+    -D_DEFAULT_SOURCE
 )
-#install(TARGETS ${PROJ} DESTINATION "bin")
-#install(TARGETS ${PROJLIB} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-#        PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-#install(TARGETS PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-#install(FILES ${PCFILE} DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/pkgconfig)
+
+if(DEBUG)
+    set(CMAKE_VERBOSE_MAKEFILE ON)
+    add_definitions(-DEBUG)
+    add_compile_options(-Wall -Wextra -Werror -O0 -g3 -pedantic-errors)
+else()
+    add_compile_options(-Wall -Wextra -O2)
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(USEFULL_MACROS REQUIRED IMPORTED_TARGET usefull_macros)
+pkg_check_modules(CCDCAPTURE REQUIRED IMPORTED_TARGET ccdcapture)
+
+
+find_library(DL_LIB dl REQUIRED)
+find_library(M_LIB m REQUIRED)
+
+find_package(Threads REQUIRED)
+
+if(USE_SEP)
+    find_path(SEP_INCLUDE_DIR sep.h)
+    find_library(SEP_LIBRARY sep)
+    if(SEP_INCLUDE_DIR AND SEP_LIBRARY)
+        message(STATUS "Found SEP: ${SEP_LIBRARY}")
+        add_compile_definitions(HAVE_SEP)
+    else()
+        message(STATUS "SEP not found; building with built-in star detector")
+    endif()
+endif()
+
+include_directories(${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src)
+
+set(SOURCES
+    src/main.c
+    src/cmdlnopts.c
+    src/plugin_mgr.c
+    src/cam_client.c
+    src/tracker.c
+)
+
+# Main guider daemon
+add_executable(${PROJ} ${SOURCES})
+
+link_directories(
+    ${USEFULL_MACROS_LIBRARY_DIRS}
+    ${CCDCAPTURE_LIBRARY_DIRS}
+)
+
+target_link_libraries(${PROJ} PRIVATE
+    PkgConfig::USEFULL_MACROS
+    PkgConfig::CCDCAPTURE
+    Threads::Threads
+    ${DL_LIB}
+    ${M_LIB}
+)
+
+if(USE_SEP AND SEP_INCLUDE_DIR AND SEP_LIBRARY)
+    target_include_directories(${PROJ} PRIVATE ${SEP_INCLUDE_DIR})
+    target_link_libraries(${PROJ} PRIVATE ${SEP_LIBRARY})
+endif()
+
+# Example actuator plugin (for `astar` plugin of ccd_capture)
+add_library(guide_astar SHARED plugins/guide_astar.c)
+target_include_directories(guide_astar PRIVATE src)
+target_link_libraries(guide_astar PRIVATE
+    PkgConfig::USEFULL_MACROS
+    PkgConfig::CCDCAPTURE
+    ${M_LIB}
+)
+# Create second distinct .so target so dlopen isolates static state when loaded twice
+add_library(guide_astar_tel SHARED plugins/guide_astar.c)
+target_include_directories(guide_astar_tel PRIVATE src)
+target_link_libraries(guide_astar_tel PRIVATE
+    PkgConfig::USEFULL_MACROS
+    PkgConfig::CCDCAPTURE
+    ${M_LIB}
+)
+
+
+install(TARGETS ${PROJ} guide_astar guide_astar_tel
+        RUNTIME DESTINATION bin
+        LIBRARY DESTINATION lib/guiderd
+)
+

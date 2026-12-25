@@ -1,0 +1,13 @@
+CMakeLists.txt
+include/guider_plugin.h
+plugins/guide_astar.c
+src/cam_client.c
+src/cam_client.h
+src/cmdlnopts.c
+src/cmdlnopts.h
+src/guider_types.h
+src/main.c
+src/plugin_mgr.c
+src/plugin_mgr.h
+src/tracker.c
+src/tracker.h
